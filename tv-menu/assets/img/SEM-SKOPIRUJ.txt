@@ -1,0 +1,9 @@
+Skopíruj sem 7 súborov zo starého webu (merk.bannet.sk/wp-content/uploads/), názvy nemeň:
+
+2025/02/FRESH-TV_25_v1.jpg
+2025/02/Koliba-TV1_25_v1.jpg
+2025/02/Koliba-TV2_25_v1.jpg
+2026/11/tvlogo-avion.png
+2026/11/tvlogo-bory.png
+2026/11/tvlogo-eurovea.png
+2026/11/tvlogo-polus.png

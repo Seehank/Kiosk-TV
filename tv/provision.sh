@@ -1,7 +1,7 @@
 #!/bin/zsh
 # One command to turn a TCL Android TV into a Merk menu kiosk:
 #   ./provision.sh <tv-ip>            (add --apk <file> to use a specific build)
-#   SCREEN_URL=https://merk.bannet.sk/avi1/ ./provision.sh <tv-ip>     also picks the menu screen
+#   SCREEN_URL=https://menu.bannet.sk/avion/koliba-1/ ./provision.sh <tv-ip>     also picks the menu screen
 #
 # On the TV, once, with the remote:
 #   Settings > Device Preferences > About > press "Build" 7 times      (Developer options on)
@@ -21,13 +21,11 @@ if [[ "$2" == "--apk" ]]; then
   APK=$3
 else
   # Always the newest version: the latest release on GitHub (public repo, plain HTTPS, no login needed),
-  # else update.json on the WordPress server. Downloaded into dist/server and installed from there.
+  # else the local copy. Downloaded into dist/server and installed from there.
   echo "== Getting the newest kiosk version"
   mkdir -p ../dist/server
   if info=$(curl -sfL --max-time 20 -A "MerkKiosk-installer" https://github.com/Seehank/Kiosk-TV/releases/latest/download/update.json); then
     echo "   from GitHub (github.com/Seehank/Kiosk-TV)"
-  else
-    info=$(curl -sf --max-time 15 -A "MerkKiosk-installer" https://merk.bannet.sk/wp-content/uploads/kiosk/update.json) && echo "   from the WordPress server"
   fi
   if [[ -n "$info" ]]; then
     read -r url sha ver <<<"$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["apk"], d.get("sha256",""), d["versionName"])' "$info")"

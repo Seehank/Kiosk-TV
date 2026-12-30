@@ -1,9 +1,13 @@
 #!/bin/zsh
 # Builds a new kiosk version and prepares the two files the TVs read for self-update.
 #   ./release.sh            bump versionCode, build, write dist/update.json + dist/merk-kiosk-<code>.apk
-# Then upload both files to https://merk.bannet.sk/wp-content/uploads/kiosk/ (the TVs check every 6 h).
+# Published as a GitHub release, the TVs check it every 6 h.
 set -e
 cd "${0:A:h}"
+# TVs move to the address in base-url.txt with this release: refuse while the menu system does not answer there.
+base=$(<base-url.txt)
+curl -sf --max-time 15 -A "MerkKiosk-installer" "${base}screens.json" | python3 -c 'import json,sys; assert any(l["screens"] for l in json.load(sys.stdin)["locations"])' 2>/dev/null \
+  || { echo "STOP: ${base}screens.json does not work yet, TVs would lose their menus. Nothing was released."; exit 1; }
 export JAVA_HOME=$PWD/.toolchain/jdk/Contents/Home
 code=$(( $(grep versionCode version.properties | cut -d= -f2) + 1 ))
 name=${1:-1.$((code-1))}
@@ -14,10 +18,8 @@ apk=dist/merk-kiosk-$code.apk
 cp app/build/outputs/apk/release/app-release.apk $apk
 cp $apk dist/latest.apk   
 sha=$(shasum -a 256 $apk | cut -d' ' -f1)
-start=$(cat start-url.txt 2>/dev/null || true)
-poll=$(cat poll-seconds.txt 2>/dev/null || echo 15)   # how often TVs look for page changes (15 to 600 s)
 cat > dist/update.json <<JSON
-{"versionCode": $code, "versionName": "$name", "apk": "https://github.com/Seehank/Kiosk-TV/releases/download/v$name/merk-kiosk-$code.apk", "sha256": "$sha", "startUrl": "$start", "pollSeconds": $poll}
+{"versionCode": $code, "versionName": "$name", "apk": "https://github.com/Seehank/Kiosk-TV/releases/download/v$name/merk-kiosk-$code.apk", "sha256": "$sha", "startUrl": "$base"}
 JSON
 echo "Built $apk ($name, code $code). TVs pick it up from the GitHub release (github.com/Seehank/Kiosk-TV)."
 

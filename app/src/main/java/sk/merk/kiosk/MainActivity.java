@@ -43,24 +43,23 @@ import java.util.concurrent.Executors;
 /**
  * Full screen kiosk for the TV.
  *
- * First start: opens the landing page (WordPress), where someone picks the location and screen.
- * The first page opened from the landing page is remembered and shown after every power on.
- * Back pressed 3 times quickly goes back to the landing page to pick again.
- * The page reloads by itself when it is saved in WordPress (its modified time changes).
+ * First start: opens the picker page (base-url.txt), where someone picks the location and screen.
+ * The first page opened from the picker page is remembered and shown after every power on.
+ * Back pressed 3 times quickly goes back to the picker page to pick again.
+ * The page itself shows menu changes (it asks the server every 30 s), the app does not poll anything.
  */
 public class MainActivity extends Activity {
 
     static final String TAG = "MerkKiosk";
-    static final String PICKER = "file:///android_asset/picker.html";   // used while there is no landing page
     static final String OFFLINE = "file:///android_asset/offline.html";
     static final String USER_AGENT_TAG = "MerkKiosk/" + BuildConfig.VERSION_NAME;   // lets the server recognise (and allow) the TVs
 
-    static final long POLL_MS = 15_000;                  // ask WordPress for changes
+    static final long DAILY_CHECK_MS = 15 * 60_000;      // how often to look whether the daily reload is due
     static final long OFFLINE_RETRY_MS = 15_000;
     static final long DAILY_RELOAD_MS = 24L * 3600_000;  // fresh load once a day keeps memory low
     static final long UPDATE_FIRST_MS = 60_000;          // first update check after start
     static final long UPDATE_EVERY_MS = 6L * 3600_000;   // then every 6 hours
-    static final long POLL_MAX_MS = 300_000;             // polling slows down to every 5 min while the server fails
+    static final long RETRY_MAX_MS = 300_000;             // retries slow down to every 5 min while the server fails
     static final int  STORM_LIMIT = 20;                  // more than this many page starts ...
     static final long STORM_WINDOW_MS = 30_000;          // ... within this time = something is looping
     static final long STORM_PAUSE_MS = 60_000;           // then stop loading for 1 min
@@ -70,7 +69,7 @@ public class MainActivity extends Activity {
     static final long HELPER_OFF_WINDOW_MS = 6_000;
     // ... until the kiosk is opened again (onResume switches it back on)
     static final int ESCAPE_PRESSES = 3;                 // Back x3 ...
-    static final long ESCAPE_WINDOW_MS = 4_000;          // ... within this time opens the landing page
+    static final long ESCAPE_WINDOW_MS = 4_000;          // ... within this time opens the picker page
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService net = Executors.newSingleThreadExecutor();
@@ -80,12 +79,9 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
 
     private boolean showingOffline;
-    private boolean onLanding;        // landing page (or built-in picker) is on screen
-    private String lastModified;      // modified_gmt of the screen page
+    private boolean onLanding;        // picker page is on screen
     private long loadedAt;
     private String finishedUrl;       // last URL handled in onPageFinished
-    private long pollBase = POLL_MS;  // polling interval wanted (update.json "pollSeconds")
-    private long pollDelay = POLL_MS; // current polling interval, grows on errors
     private long offlineDelay = OFFLINE_RETRY_MS; // doubles while the server keeps failing
     private long errorDelay = 30_000; // delay before retrying after an HTTP 5xx page
     private final java.util.ArrayDeque<Long> pageStarts = new java.util.ArrayDeque<>();
@@ -110,7 +106,7 @@ public class MainActivity extends Activity {
         createWebView();
         watchNetwork();
         showTarget();
-        ui.postDelayed(poller, jitter(POLL_MS));
+        ui.postDelayed(dailyReload, jitter(DAILY_CHECK_MS));
         ui.postDelayed(updateCheck, UPDATE_FIRST_MS + (long) (Math.random() * 120_000));
     }
 
@@ -165,19 +161,17 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- addresses
 
-    private String startUrl() {
-        String s = prefs.getString("startUrl", null);           // from update.json
-        if (s == null || s.isEmpty()) s = BuildConfig.START_URL;  // built into the app
-        return (s == null || s.isEmpty()) ? PICKER : s;
+    /** Kept per app version: a new version starts with its own built-in address, never with an old saved one. */
+    static final String START_KEY = "startUrl" + BuildConfig.VERSION_CODE;
+
+    /** Where the menu system lives, always ending with "/". This is also the picker page. */
+    static String base(SharedPreferences prefs) {
+        String s = prefs.getString(START_KEY, null);              // from update.json
+        if (s == null || s.isEmpty()) s = BuildConfig.BASE_URL;   // built into the app (base-url.txt)
+        return s.endsWith("/") ? s : s + "/";
     }
 
-    private static String norm(String url) {
-        if (url == null) return "";
-        Uri u = Uri.parse(url);
-        String path = u.getPath() == null ? "/" : u.getPath();
-        if (!path.endsWith("/")) path += "/";
-        return (u.getHost() == null ? "" : u.getHost().toLowerCase()) + path;
-    }
+    private String startUrl() { return base(prefs); }
 
     private static boolean isWeb(String url) {
         return url != null && (url.startsWith("http://") || url.startsWith("https://"));
@@ -233,7 +227,7 @@ public class MainActivity extends Activity {
                 if (request.isForMainFrame() && errorResponse.getStatusCode() >= 500) {
                     Log.w(TAG, "server answered " + errorResponse.getStatusCode() + ", retry in " + errorDelay / 1000 + " s");
                     final long wait = errorDelay;
-                    errorDelay = Math.min(errorDelay * 2, POLL_MAX_MS);
+                    errorDelay = Math.min(errorDelay * 2, RETRY_MAX_MS);
                     ui.removeCallbacks(retryAfterError);
                     ui.postDelayed(retryAfterError, wait);
                 }
@@ -279,17 +273,21 @@ public class MainActivity extends Activity {
         web.requestFocus();
     }
 
-    /** The chosen screen, or the landing page when nothing is chosen yet, or the offline page. */
+    /** The chosen screen, or the picker page when nothing is chosen yet, or the offline page. */
     private void showTarget() {
         if (!isOnline()) { showOffline(); return; }
         if (paused()) { if (!showingOffline) pauseLoading(); return; }
         showingOffline = false;
         String screen = prefs.getString("url", null);
+        if (screen != null && !Address.isScreen(startUrl(), screen)) {   // saved before the menus moved to another address
+            Log.i(TAG, "saved screen is not on the menu site any more: " + screen);
+            prefs.edit().remove("url").apply();
+            screen = null;
+        }
         if (screen == null) {
             showLanding();
         } else {
             onLanding = false;
-            lastModified = prefs.getString("modified", null);
             loadedAt = SystemClock.elapsedRealtime();
             web.loadUrl(screen);
         }
@@ -303,35 +301,22 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * A page finished loading. When the landing page led to another page of the same site,
+     * A page finished loading. When the picker page led to another page of the same site,
      * that page is the chosen screen: remember it.
      */
     private void pageFinished(String url) {
         if (!isWeb(url) || showingOffline) return;
-        String start = startUrl();
         if (onLanding) {
-            boolean sameSite = isWeb(start)
-                    ? Uri.parse(url).getHost() != null && Uri.parse(url).getHost().equalsIgnoreCase(Uri.parse(start).getHost())
-                    : Uri.parse(url).getHost() != null && Uri.parse(url).getHost().equalsIgnoreCase(Uri.parse(BuildConfig.BASE).getHost());
-            if (!sameSite || norm(url).equals(norm(start))) return;   // still on the landing page
+            if (!Address.isScreen(startUrl(), url)) return;   // still in the picker
             choose(url);
         }
-        // Find the page's WordPress REST address, used to notice when it is saved.
-        web.evaluateJavascript(
-                "(function(){var l=document.querySelector('link[rel=\"alternate\"][type=\"application/json\"]');"
-                        + "return l?l.href:'';})()",
-                v -> {
-                    String api = v == null ? "" : v.replace("\"", "");
-                    if (api.startsWith("http") && !onLanding) prefs.edit().putString("api", api).apply();
-                });
     }
 
     private void choose(String url) {
         Log.i(TAG, "screen chosen: " + url);
         onLanding = false;
-        lastModified = null;
         loadedAt = SystemClock.elapsedRealtime();
-        prefs.edit().putString("url", url).remove("api").remove("modified").apply();
+        prefs.edit().putString("url", url).apply();
     }
 
     /** The installer on the computer picked the screen (Screen receiver): show it if the kiosk is running. */
@@ -378,7 +363,7 @@ public class MainActivity extends Activity {
         web.loadUrl(OFFLINE);
         ui.removeCallbacks(offlineRetry);
         ui.postDelayed(offlineRetry, jitter(offlineDelay));
-        offlineDelay = Math.min(offlineDelay * 2, POLL_MAX_MS);   // 15 s, 30 s, 1 min ... 5 min
+        offlineDelay = Math.min(offlineDelay * 2, RETRY_MAX_MS);   // 15 s, 30 s, 1 min ... 5 min
     }
 
     private final Runnable offlineRetry = new Runnable() {
@@ -392,47 +377,19 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- change watch
 
-    private final Runnable poller = new Runnable() {
+    // Screen pages watch for menu changes themselves (one tiny request every 30 s), the app only
+    // loads the page fresh once a day.
+    private final Runnable dailyReload = new Runnable() {
         @Override public void run() {
-            ui.postDelayed(this, jitter(pollDelay));   // normally pollSeconds, slower while the server fails
-            final String api = prefs.getString("api", null);
+            ui.postDelayed(this, jitter(DAILY_CHECK_MS));
             if (onLanding || showingOffline || paused() || prefs.getString("url", null) == null) return;
-            if (SystemClock.elapsedRealtime() - loadedAt > DAILY_RELOAD_MS) { reloadFresh(); return; }
-            if (api == null) return;
-            net.execute(() -> {
-                try {
-                    String sep = api.contains("?") ? "&" : "?";
-                    String body = get(api + sep + "_fields=modified_gmt");
-                    String modified = new JSONObject(body).optString("modified_gmt", "");
-                    if (modified.isEmpty()) return;
-                    ui.post(() -> {
-                        pollBase = Math.max(POLL_MS, prefs.getLong("pollMs", POLL_MS));
-                        pollDelay = pollBase;
-                        errorDelay = 30_000;
-                        if (lastModified == null) {
-                            remember(modified);
-                        } else if (!modified.equals(lastModified)) {
-                            Log.i(TAG, "page saved in WordPress, reloading");
-                            remember(modified);
-                            reloadFresh();
-                        }
-                    });
-                } catch (Exception ignored) {
-                    // server or network problem: keep showing what we have and ask less often
-                    ui.post(() -> pollDelay = Math.min(pollDelay * 2, POLL_MAX_MS));
-                }
-            });
+            if (SystemClock.elapsedRealtime() - loadedAt > DAILY_RELOAD_MS && isOnline()) reloadFresh();
         }
     };
 
     /** +-20 % so that many TVs never ask at the same moment. */
     private static long jitter(long ms) {
         return Math.round(ms * (0.8 + Math.random() * 0.4));
-    }
-
-    private void remember(String modified) {
-        lastModified = modified;
-        prefs.edit().putString("modified", modified).apply();
     }
 
     private void reloadFresh() {
@@ -521,7 +478,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (backPresses >= ESCAPE_PRESSES) {
-            // Back x3 always works, also on the offline page and during a pause: back to the landing page.
+            // Back x3 always works, also on the offline page and during a pause: back to the picker page.
             backPresses = 0;
             pausedUntil = 0;
             pageStarts.clear();
@@ -530,7 +487,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (onLanding || showingOffline) {
-            // Inside the landing page Back steps back (for example from screens to locations).
+            // Inside the picker page Back steps back (for example from screens to locations).
             web.evaluateJavascript("window.kioskBack ? (kioskBack(), 1) : 0", v -> {
                 if ("0".equals(v) && web.canGoBack() && onLanding) web.goBack();
             });
@@ -567,24 +524,21 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- JS bridge (window.Kiosk)
 
     class Bridge {
-        @JavascriptInterface public String base() { return BuildConfig.BASE; }
+        @JavascriptInterface public String base() { return startUrl(); }
 
         /** Address of the screen chosen now, or "". */
         @JavascriptInterface public String current() { return prefs.getString("url", ""); }
 
-        /** Optional for the landing page: choose a screen explicitly (plain links work too). */
+        /** Optional for the picker page: choose a screen explicitly (plain links work too). */
         @JavascriptInterface public void choose(String url) {
-            if (!isWeb(url)) return;
-            // Only remember it: the landing page's link does the navigation (loading it here too
+            if (!Address.isScreen(startUrl(), url)) return;
+            // Only remember it: the picker page's link does the navigation (loading it here too
             // would fetch the page twice). MainActivity.this.choose: a plain choose(url) would call
             // this very method again.
             ui.post(() -> MainActivity.this.choose(url));
         }
 
-        /** Built-in picker (3 arguments). */
-        @JavascriptInterface public void choose(String id, String url, String title) { choose(url); }  // picker built into the app
-
-        /** Leave the landing page without changing anything. */
+        /** Leave the picker page without changing anything. */
         @JavascriptInterface public void cancel() {
             if (prefs.getString("url", null) != null) ui.post(MainActivity.this::showTarget);
         }
@@ -594,22 +548,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void openWifi() { openSettings(Settings.ACTION_WIFI_SETTINGS); }
 
         @JavascriptInterface public void openTvSettings() { openSettings(Settings.ACTION_SETTINGS); }
-
-        /** Built-in picker: loads the WordPress page list into window.onPages(json). */
-        @JavascriptInterface public void loadPages() {
-            net.execute(() -> {
-                String js;
-                try {
-                    String body = get(BuildConfig.BASE + "/wp-json/wp/v2/pages?per_page=100"
-                            + "&_fields=id,title,link,modified_gmt");
-                    js = "window.onPages(" + JSONObject.quote(body) + ")";
-                } catch (Exception e) {
-                    js = "window.onPagesError(" + JSONObject.quote(String.valueOf(e.getMessage())) + ")";
-                }
-                final String call = js;
-                ui.post(() -> web.evaluateJavascript(call, null));
-            });
-        }
 
         @JavascriptInterface public String version() {
             return BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ") · Android " + Build.VERSION.RELEASE;

@@ -88,34 +88,25 @@ def get_adb():
         ADB_INFO["version"] = "nepodarilo sa (použije sa záložný klient)"
 
 
-PAGES_URL = "https://merk.bannet.sk/wp-json/wp/v2/pages"
-LOCATIONS = {"avion": ("Avion", 1), "bory": ("Bory Mall", 2), "eurovea": ("Eurovea", 3), "vivo": ("Polus (Vivo)", 4)}
-ALIAS = {"polus": "vivo"}
-PAGES_KEEP_S = 300                 # the list is asked from WordPress at most once in 5 minutes
+BASE_URL = open(os.path.join(HERE, "..", "base-url.txt")).read().strip()      # address of the menu system
+PAGES_KEEP_S = 300                 # the list is asked from the server at most once in 5 minutes
 screens_cache = {"at": 0.0, "list": []}
 screens_lock = threading.Lock()
 
 
-def group_screens(pages):
-    """WordPress pages titled "<Location>_<Screen>" -> [{label, screens: [{label, url}]}], like the landing page."""
-    groups = {}
-    for p in pages:
-        title = html.unescape(p["title"]["rendered"]).strip()
-        prefix, sep, rest = title.partition("_")
-        prefix = prefix.strip()
-        if not sep or not prefix or p.get("slug") == "tv-menu" or prefix.lower().startswith("test"):
-            continue
-        key = ALIAS.get(prefix.lower(), prefix.lower())
-        label, order = LOCATIONS.get(key, (prefix, 99))
-        g = groups.setdefault(key, {"label": label, "order": order, "screens": []})
-        g["screens"].append({"label": rest.replace("_", " ").strip() or title, "url": p["link"]})
-    for g in groups.values():
-        g["screens"].sort(key=lambda s: s["label"].lower())
-    return sorted(groups.values(), key=lambda g: (g["order"], g["label"]))
+def read_screens(data):
+    """screens.json of the menu system -> [{label, screens: [{label, url}]}], in the order of the file."""
+    out = []
+    for loc in data["locations"]:
+        screens = [{"label": str(s["label"]), "url": BASE_URL + s["path"]} for s in loc["screens"]
+                   if re.fullmatch(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*/", s["path"])]     # only plain paths below BASE_URL
+        if screens:
+            out.append({"label": str(loc["label"]), "screens": screens})
+    return out
 
 
 def find_screens():
-    """The locations and screens to choose from. One small request (the same one the landing page makes)."""
+    """The locations and screens to choose from. One small request (screens.json)."""
     with screens_lock:
         if time.time() - screens_cache["at"] < PAGES_KEEP_S:
             return screens_cache["list"]
@@ -123,9 +114,8 @@ def find_screens():
         try:
             # curl, not urllib: Python from python.org has no certificates of its own on a Mac
             out = subprocess.run(["curl", "-sf", "--max-time", "15", "-A", "MerkKiosk-installer",
-                                  PAGES_URL + "?per_page=100&page=1&status=publish&_fields=id,slug,title,link"
-                                  "&orderby=title&order=asc"], capture_output=True, text=True, check=True).stdout
-            screens_cache["list"] = group_screens(json.loads(out))
+                                  BASE_URL + "screens.json"], capture_output=True, text=True, check=True).stdout
+            screens_cache["list"] = read_screens(json.loads(out))
         except Exception as e:
             print("screens:", e, flush=True)    # keep the last list, if there is one
         return screens_cache["list"]

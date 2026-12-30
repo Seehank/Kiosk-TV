@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>TV menu · admin</title>
+<link rel="stylesheet" href="../assets/fonts.css">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<section id="setup" hidden style="max-width:360px;margin:auto;padding:24px 12px">
+ <h1>Prvé nastavenie</h1>
+ <form class="card" id="setupForm">
+  <label>Kód zo súboru data/setup-code.php<input class="field" id="scode" autocapitalize="off" autocorrect="off" autocomplete="off"></label>
+  <label>Meno hlavného účtu<input class="field" id="sname1" maxlength="30" autocomplete="off"></label>
+  <label>PIN<input class="field" id="spin1" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"></label>
+  <label>Druhý hlavný účet (nepovinný)<input class="field" id="sname2" maxlength="30" autocomplete="off"></label>
+  <label>PIN<input class="field" id="spin2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"></label>
+  <button style="width:100%;background:#1e7a3c;color:#fff">Uložiť</button>
+  <p class="note" id="smsg" role="alert"></p>
+ </form>
+</section>
+<section id="login" hidden style="max-width:360px;margin:auto;padding:24px 12px">
+ <h1>TV menu</h1>
+ <form class="card" id="loginForm">
+  <label>Meno<input class="field" id="lname" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="next"></label>
+  <label for="lpin">PIN</label>
+  <div class="pin"><span></span><span></span><span></span><span></span><input id="lpin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"></div>
+  <p class="note" id="lmsg" role="alert"></p>
+ </form>
+</section>
+<main hidden>
+ <div class="who"><span id="me"></span><button type="button" id="logout">Odhlásiť</button></div>
+ <div class="locs" id="locs"></div>
+ <div class="locs" id="brands"></div>
+ <div class="top">
+  <h1 id="title"></h1>
+  <div class="note" id="state"></div>
+ </div>
+ <div class="frame" id="preview" aria-hidden="true"></div>
+ <form id="form"></form>
+ <details class="card" id="history"><summary>História zverejnení</summary><div id="hlist"></div></details>
+ <details class="card" id="admin" hidden><summary>Účty (len hlavné účty)</summary><div id="ulist"></div>
+  <form id="addForm" class="user">
+   <label>Nový účet<input class="field" id="nname" placeholder="meno" autocapitalize="off" autocomplete="off"></label>
+   <label>PIN<input class="field" id="npin" inputmode="numeric" maxlength="4" placeholder="4 čísla" autocomplete="off"></label>
+   <button class="small">Pridať účet</button> <span class="note" id="amsg"></span>
+  </form>
+ </details>
+</main>
+<div class="bar" hidden><button id="show" type="button">Celá obrazovka</button><button id="pub" type="button">Zverejniť</button></div>
+<div id="full"></div>
+<script src="../assets/render.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>

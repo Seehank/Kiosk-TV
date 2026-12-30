@@ -5,7 +5,7 @@
 #   ./tvbro-homepage.sh <tv-ip> [address]
 cd "${0:A:h}"
 export TV_IP=${1:?usage: ./tvbro-homepage.sh <tv-ip> [address]}
-URL=${2:-https://merk.bannet.sk/tv-menu/}
+URL=${2:-$(<../base-url.txt)}
 A=./adb.sh
 BRO=com.phlox.tvwebbrowser
 

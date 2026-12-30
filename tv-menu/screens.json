@@ -1,0 +1,92 @@
+{
+ "locations": [
+  {
+   "id": "avion",
+   "label": "Avion",
+   "logo": "assets/img/tvlogo-avion.png",
+   "screens": [
+    {
+     "id": "fresh",
+     "label": "Fresh",
+     "path": "avion/fresh/"
+    },
+    {
+     "id": "koliba-1",
+     "label": "Koliba 1",
+     "path": "avion/koliba-1/"
+    },
+    {
+     "id": "koliba-2",
+     "label": "Koliba 2",
+     "path": "avion/koliba-2/"
+    }
+   ]
+  },
+  {
+   "id": "bory",
+   "label": "Bory Mall",
+   "logo": "assets/img/tvlogo-bory.png",
+   "screens": [
+    {
+     "id": "fresh",
+     "label": "Fresh",
+     "path": "bory/fresh/"
+    },
+    {
+     "id": "koliba-1",
+     "label": "Koliba 1",
+     "path": "bory/koliba-1/"
+    },
+    {
+     "id": "koliba-2",
+     "label": "Koliba 2",
+     "path": "bory/koliba-2/"
+    }
+   ]
+  },
+  {
+   "id": "eurovea",
+   "label": "Eurovea",
+   "logo": "assets/img/tvlogo-eurovea.png",
+   "screens": [
+    {
+     "id": "fresh",
+     "label": "Fresh",
+     "path": "eurovea/fresh/"
+    },
+    {
+     "id": "koliba-1",
+     "label": "Koliba 1",
+     "path": "eurovea/koliba-1/"
+    },
+    {
+     "id": "koliba-2",
+     "label": "Koliba 2",
+     "path": "eurovea/koliba-2/"
+    }
+   ]
+  },
+  {
+   "id": "vivo",
+   "label": "Polus (Vivo)",
+   "logo": "assets/img/tvlogo-polus.png",
+   "screens": [
+    {
+     "id": "fresh",
+     "label": "Fresh",
+     "path": "vivo/fresh/"
+    },
+    {
+     "id": "koliba-1",
+     "label": "Koliba 1",
+     "path": "vivo/koliba-1/"
+    },
+    {
+     "id": "koliba-2",
+     "label": "Koliba 2",
+     "path": "vivo/koliba-2/"
+    }
+   ]
+  }
+ ]
+}

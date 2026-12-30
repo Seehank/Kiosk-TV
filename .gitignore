@@ -19,3 +19,11 @@ Merk Kiosk Installer.app/
 tools/platform-tools/
 tools/platform-tools-latest-darwin.zip
 tools/*.part
+# Menu system: accounts, PIN hashes, sessions, setup code and live menus stay on the server
+tv-menu/data/*
+!tv-menu/data/.htaccess
+tv-menu/public/*
+!tv-menu/public/.gitkeep
+# Pictures are copied by hand, see tv-menu/assets/img/SEM-SKOPIRUJ.txt
+tv-menu/assets/img/*
+!tv-menu/assets/img/SEM-SKOPIRUJ.txt

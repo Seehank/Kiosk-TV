@@ -39,15 +39,13 @@ final class Updater {
         try {
             if (UPDATE_URL.isEmpty()) return "no update url";
             JSONObject info = new JSONObject(MainActivity.get(UPDATE_URL));
-            // The landing page address can be changed here without a new app version.
-            String start = info.optString("startUrl", "");
-            if (!start.equals(prefs.getString("startUrl", ""))) prefs.edit().putString("startUrl", start).apply();
-            // How often TVs look for page changes (seconds, at least 15). Lets you slow them down
-            // from the server if there are many TVs, without a new app version.
-            long pollMs = Math.max(15, Math.min(info.optLong("pollSeconds", 15), 600)) * 1000;
-            if (pollMs != prefs.getLong("pollMs", 15_000)) prefs.edit().putLong("pollMs", pollMs).apply();
             int remote = info.getInt("versionCode");
             PackageInfo me = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            // The picker page address can be changed here without a new app version. An older release
+            // than this app must not bring its old address back.
+            String start = info.optString("startUrl", "");
+            if (remote >= me.versionCode && !start.equals(prefs.getString(MainActivity.START_KEY, "")))
+                prefs.edit().putString(MainActivity.START_KEY, start).apply();
             if (remote <= me.versionCode) return "up to date (" + me.versionCode + ")";
             File apk = download(ctx, info.getString("apk"));
             String want = info.optString("sha256", "").toLowerCase();

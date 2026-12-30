@@ -1,0 +1,50 @@
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#f3f1ec;color:#222}
+.frame{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:#000}
+main{max-width:560px;margin:auto;padding:12px 12px 90px}
+.top{padding:8px 0 0}
+#preview{position:absolute;left:-9999px;width:640px;visibility:hidden}
+h1{font-size:18px;margin-bottom:4px}
+.note{font-size:13px;color:#666;margin:6px 0}
+fieldset{min-width:0;border:0;background:#fff;border-radius:12px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0002}
+legend{float:left;width:100%;font-weight:700;color:#1e5b2e;margin-bottom:8px}
+label{display:block;clear:both;font-size:12px;color:#666;margin-bottom:8px}
+.box{position:relative;overflow:hidden;border:1px solid #ccc;border-radius:8px;margin-top:3px;background:#fffdf8}
+textarea{position:absolute;left:8px;top:8px;display:block;border:0;outline:0;padding:0;margin:0;background:transparent;resize:none;overflow:hidden;font-family:Lato,sans-serif;white-space:pre-wrap;overflow-wrap:normal;transform-origin:0 0}
+.box:focus-within{border-color:#1e5b2e;box-shadow:0 0 0 1px #1e5b2e}
+.count{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#666;margin:-4px 0 12px;clear:both}
+.count.warn{color:#9a5b00}.count.bad{color:#b3261e;font-weight:700}
+.bad .box{border:2px solid #b3261e}
+.cap{font-size:12px;color:#666;margin:0 0 6px;clear:both}.cap b{font-size:15px;color:#222}
+.line{display:flex;align-items:center;justify-content:space-between;gap:8px;clear:both}
+.alg{min-width:0;display:flex;align-items:center;gap:6px;margin:0}
+.alg input{width:130px;min-width:0;height:40px;font:inherit;font-size:16px;color:#222;border:1px solid #ccc;border-radius:8px;padding:0 10px}
+.price{display:flex;align-items:center;gap:2px;font-size:17px;font-weight:700}
+.cl{font-size:12px;font-weight:400;color:#666;margin-right:4px}
+.wheel{width:36px;height:40px;background:#f3f1ec;border-radius:8px;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;cursor:ns-resize}
+.wheel::-webkit-scrollbar{display:none}
+.wheel div{height:40px;line-height:40px;text-align:center;scroll-snap-align:start}
+button[aria-pressed=true]{background:#1e5b2e;color:#fff;font-weight:700}
+#pub:disabled{background:#b9b6ae}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;box-shadow:0 -2px 8px #0002;padding:10px;display:flex;gap:8px;justify-content:center}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:14px 16px;background:#e8e6e0}
+#pub{background:#1e7a3c;color:#fff;flex:1;max-width:320px}
+[hidden]{display:none!important}
+.field{height:44px;width:100%;font:inherit;font-size:16px;border:1px solid #ccc;border-radius:8px;padding:0 10px;margin-top:3px;color:#222}
+.card{background:#fff;border-radius:12px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0002}
+.pin{position:relative;display:grid;grid-template-columns:repeat(4,56px);gap:10px;justify-content:center;margin:4px 0}
+.pin span{height:60px;line-height:60px;text-align:center;font-size:30px;border:1px solid #ccc;border-radius:10px;background:#fff}
+.pin:focus-within span.on{border:2px solid #1e7a3c}
+.pin input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0}
+.who{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;font-size:13px}
+.who button,.small{padding:8px 12px;font-size:13px;border-radius:8px}
+h2{font-size:14px;color:#666;margin:14px 0 0}
+.koliba .box{background:#23211d}.koliba textarea{color:#fff}
+.locs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+summary{font-weight:700;color:#1e5b2e;cursor:pointer}
+.user{border-top:1px solid #eee;padding:10px 0 2px}.user:first-of-type{margin-top:8px}
+.item{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #eee;padding:8px 0;font-size:13px}
+body.full{background:#000;overflow:hidden;cursor:none}
+body.full main,body.full .bar{display:none}
+#full{display:none;position:fixed;inset:0}
+body.full #full{display:block}

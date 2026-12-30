@@ -1,0 +1,6 @@
+Options -Indexes
+<IfModule mod_headers.c>
+  <FilesMatch "\.(json|html|js|css)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
