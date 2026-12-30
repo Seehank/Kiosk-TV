@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService net = Executors.newSingleThreadExecutor();
+    private static MainActivity running;   // for the Screen receiver (same process, main thread)
     private FrameLayout root;
     private WebView web;
     private SharedPreferences prefs;
@@ -105,6 +106,7 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
+        running = this;
         createWebView();
         watchNetwork();
         showTarget();
@@ -144,6 +146,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (running == this) running = null;
         ui.removeCallbacksAndMessages(null);
         if (netCallback != null) {
             try { connectivity().unregisterNetworkCallback(netCallback); } catch (Exception ignored) { }
@@ -329,6 +332,14 @@ public class MainActivity extends Activity {
         lastModified = null;
         loadedAt = SystemClock.elapsedRealtime();
         prefs.edit().putString("url", url).remove("api").remove("modified").apply();
+    }
+
+    /** The installer on the computer picked the screen (Screen receiver): show it if the kiosk is running. */
+    static void screenPicked(String url) {
+        MainActivity a = running;
+        if (a == null) return;   // not running: it opens the saved screen when it starts
+        a.choose(url);
+        a.showTarget();
     }
 
     // ---------------------------------------------------------------- never flood the server

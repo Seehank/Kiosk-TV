@@ -79,6 +79,12 @@
             android:exported="true"
             android:permission="android.permission.DUMP" />
 
+        <!-- Menu screen picked in the installer: only the ADB shell holds DUMP. -->
+        <receiver
+            android:name=".Screen"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
         <!-- Undo device owner from a computer: only the ADB shell holds DUMP. -->
         <receiver
             android:name=".Admin$Release"

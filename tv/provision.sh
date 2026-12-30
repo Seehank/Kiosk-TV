@@ -1,6 +1,7 @@
 #!/bin/zsh
 # One command to turn a TCL Android TV into a Merk menu kiosk:
 #   ./provision.sh <tv-ip>            (add --apk <file> to use a specific build)
+#   SCREEN_URL=https://merk.bannet.sk/avi1/ ./provision.sh <tv-ip>     also picks the menu screen
 #
 # On the TV, once, with the remote:
 #   Settings > Device Preferences > About > press "Build" 7 times      (Developer options on)
@@ -11,7 +12,7 @@
 #   1. installs the kiosk app          2. switches on its home watch (Accessibility)
 #   3. installs TV Bro as fallback browser with the menu as its home page, switches off the apps in debloat-list.txt (nothing is deleted)
 #   4. no screensaver, no auto power off   5. disables the Google home, reboots, checks it
-# After that the TV needs no more attention: it boots into the menu and asks for the screen once.
+# After that the TV needs no more attention: it boots into the menu (without SCREEN_URL it asks for the screen once).
 set -e
 cd "${0:A:h}"
 export TV_IP=${1:?usage: ./provision.sh <tv-ip> [--apk file]}
@@ -43,6 +44,19 @@ else
     echo "   server not reachable: using the local copy $APK"
   fi
 fi
+# A newer build made on this Mac (release.sh writes dist/update.json + dist/latest.apk) wins over the published one.
+if [[ "$2" != "--apk" && -f ../dist/update.json && -f ../dist/latest.apk ]]; then
+  mine=$(python3 -c '
+import json, sys
+def load(t):
+    try: return json.loads(t)
+    except ValueError: return {}
+l, s = load(open("../dist/update.json").read()), load(sys.argv[1])
+if l.get("versionCode", 0) > s.get("versionCode", 0): print(l["sha256"], l["versionName"])' "$info")
+  if [[ -n "$mine" && $(shasum -a 256 ../dist/latest.apk | cut -d' ' -f1) == ${mine% *} ]]; then
+    APK=../dist/latest.apk; echo "   version ${mine#* } built on this Mac is newer: using it"
+  fi
+fi
 [[ -f $APK ]] || APK=../app/build/outputs/apk/release/app-release.apk
 A=./adb.sh
 STATE=state/$TV_IP; mkdir -p $STATE
@@ -61,6 +75,11 @@ $A shell "settings get secure screensaver_enabled; settings get secure sleep_tim
 
 echo "== Installing the kiosk ($APK)"
 $A install "$APK"
+
+if [[ -n "$SCREEN_URL" ]]; then
+  echo "== Picking the menu screen $SCREEN_URL"
+  if ./screen.sh $TV_IP "$SCREEN_URL"; then PICKED=1; else echo "   (screen not set: pick it on the TV with the remote after the restart)"; fi
+fi
 
 echo "== Installing the fallback browser (TV Bro, open source, GitHub release 3.0.7)"
 $A install ../dist/tvbro-3.0.7.apk
@@ -100,4 +119,4 @@ for i in $(seq 1 40); do nc -z -G 2 $TV_IP 5555 2>/dev/null && break; sleep 3; d
 sleep 25
 front=$($A shell "dumpsys activity activities | grep -m1 mResumedActivity" 2>/dev/null || true)
 echo "$front"
-if [[ "$front" == *sk.merk.kiosk* ]]; then echo "OK: $TV_IP boots into the menu."; else echo "CHECK: kiosk not in front yet. Press Home on the TV, or run ./undo.sh $TV_IP"; fi
+if [[ "$front" == *sk.merk.kiosk* ]]; then echo "OK: $TV_IP boots into the menu${PICKED:+, screen $SCREEN_URL}."; else echo "CHECK: kiosk not in front yet. Press Home on the TV, or run ./undo.sh $TV_IP"; fi

@@ -14,6 +14,7 @@ zvolenú prevádzku a obrazovku a sama sa obnoví, keď niekto stránku vo WordP
 | `tv/provision.sh` | Inštalácia na jednu TV: `./provision.sh <IP>`. |
 | `tv/undo.sh` | Vrátenie TV: `./undo.sh <IP> --apps --remove-app` (reklamy a telemetria ostanú vypnuté). |
 | `tv/helper.sh` | Zapnutie / vypnutie pomocníka z počítača: `./helper.sh on|off <IP>`. |
+| `tv/screen.sh` | Výber obrazovky z počítača: `./screen.sh <IP> <adresa stránky>`, bez adresy vypíše zvolenú. |
 | `tv/debloat-list.txt` | Appky, ktoré sa na TV vypínajú (len vypnutie, nič sa nemaže). |
 | `tv/tvbro-homepage.sh` | Nastaví v TV Bro domovskú stránku na landing page (klikaním podľa názvov, adresa cez schránku kiosku). |
 | `release.sh` | Zostaví novú verziu, pripraví `dist/update.json` + APK a vydá ich na GitHube (TV si ich odtiaľ stiahnu). |
@@ -37,6 +38,8 @@ zvolenú prevádzku a obrazovku a sama sa obnoví, keď niekto stránku vo WordP
   si appka pomocníka zapne sama (povolenie `WRITE_SECURE_SETTINGS`, udeľuje ho `provision.sh`).
 - **Schránka pre inštalátor:** `adb shell am broadcast -n sk.merk.kiosk/.Clip --es text '<text>'` vloží text
   do schránky TV (povel smie poslať len ADB z počítača). Inštalátor tak vkladá adresu do TV Bro jedným Paste.
+- **Výber obrazovky z počítača (od 1.17):** `adb shell am broadcast -f 32 -n sk.merk.kiosk/.Screen --es url '<adresa>'`
+  uloží obrazovku a hneď ju ukáže. Povel smie poslať len ADB a prijme len stránky z `merk.bannet.sk`.
 - Každá požiadavka appky má User-Agent `MerkKiosk/<verzia>` a zapisuje sa do logu (`adb logcat | grep MerkKiosk`).
 
 ## Zostavenie a vydanie
@@ -53,10 +56,12 @@ aktualizácia. Zálohuj ho mimo počítača.
 
 Na TV raz ovládačom: Nastavenia → Zariadenie → Informácie → 7× *Zostava*, potom Pre vývojárov →
 *Ladenie USB* zapnúť. Pri prvom pripojení na TV potvrdiť „Povoliť ladenie USB?“ (Vždy povoliť).
-Potom dvojklik na `Merk Kiosk Installer.command`, vybrať TV a *Nainštalovať*.
+Potom dvojklik na `Merk Kiosk Installer.app` (alebo `.command`), pri TV vybrať prevádzku a obrazovku a dať *Nainštalovať*.
+Na TV potom netreba nič klikať. Ak ostane „vybrať až na TV“, kiosk sa po štarte opýta. Na TV s kioskom 1.17+ sa dá
+obrazovka zmeniť aj neskôr tlačidlom *Zmeniť obrazovku*. Zoznam obrazoviek je jeden dotaz na WordPress, najviac raz za 5 min.
 
 Čo inštalácia urobí (`tv/provision.sh`), všetko vratné cez *Vrátiť späť*:
-1. stiahne najnovšiu verziu kiosku z GitHubu (overí SHA-256),
+1. stiahne najnovšiu verziu kiosku z GitHubu (overí SHA-256); ak je v `dist/` na tomto Macu novšia, použije tú,
 2. skontroluje model (UnionTV, Android 9),
 3. nainštaluje kiosk a TV Bro, v TV Bro nastaví domovskú stránku `https://merk.bannet.sk/tv-menu/` (~1 min),
 4. vypne appky z `debloat-list.txt`,

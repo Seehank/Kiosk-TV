@@ -88,6 +88,53 @@ def get_adb():
         ADB_INFO["version"] = "nepodarilo sa (použije sa záložný klient)"
 
 
+PAGES_URL = "https://merk.bannet.sk/wp-json/wp/v2/pages"
+LOCATIONS = {"avion": ("Avion", 1), "bory": ("Bory Mall", 2), "eurovea": ("Eurovea", 3), "vivo": ("Polus (Vivo)", 4)}
+ALIAS = {"polus": "vivo"}
+PAGES_KEEP_S = 300                 # the list is asked from WordPress at most once in 5 minutes
+screens_cache = {"at": 0.0, "list": []}
+screens_lock = threading.Lock()
+
+
+def group_screens(pages):
+    """WordPress pages titled "<Location>_<Screen>" -> [{label, screens: [{label, url}]}], like the landing page."""
+    groups = {}
+    for p in pages:
+        title = html.unescape(p["title"]["rendered"]).strip()
+        prefix, sep, rest = title.partition("_")
+        prefix = prefix.strip()
+        if not sep or not prefix or p.get("slug") == "tv-menu" or prefix.lower().startswith("test"):
+            continue
+        key = ALIAS.get(prefix.lower(), prefix.lower())
+        label, order = LOCATIONS.get(key, (prefix, 99))
+        g = groups.setdefault(key, {"label": label, "order": order, "screens": []})
+        g["screens"].append({"label": rest.replace("_", " ").strip() or title, "url": p["link"]})
+    for g in groups.values():
+        g["screens"].sort(key=lambda s: s["label"].lower())
+    return sorted(groups.values(), key=lambda g: (g["order"], g["label"]))
+
+
+def find_screens():
+    """The locations and screens to choose from. One small request (the same one the landing page makes)."""
+    with screens_lock:
+        if time.time() - screens_cache["at"] < PAGES_KEEP_S:
+            return screens_cache["list"]
+        screens_cache["at"] = time.time()       # also after an error: do not ask again right away
+        try:
+            # curl, not urllib: Python from python.org has no certificates of its own on a Mac
+            out = subprocess.run(["curl", "-sf", "--max-time", "15", "-A", "MerkKiosk-installer",
+                                  PAGES_URL + "?per_page=100&page=1&status=publish&_fields=id,slug,title,link"
+                                  "&orderby=title&order=asc"], capture_output=True, text=True, check=True).stdout
+            screens_cache["list"] = group_screens(json.loads(out))
+        except Exception as e:
+            print("screens:", e, flush=True)    # keep the last list, if there is one
+        return screens_cache["list"]
+
+
+def known_screen(url):
+    return any(s["url"] == url for g in screens_cache["list"] for s in g["screens"])
+
+
 def adb_shell(ip, cmd, timeout=60):
     env = dict(os.environ, TV_IP=ip, TVADB_TRIES="1")
     try:
@@ -103,12 +150,16 @@ def tv_status(ip):
     out = adb_shell(ip, "echo M=$(getprop ro.product.model); echo A=$(getprop ro.build.version.release); "
                         "echo V=$(dumpsys package sk.merk.kiosk | grep -m1 versionName | cut -d= -f2); "
                         "echo H=$(settings get secure enabled_accessibility_services); "
+                        "echo S=$(am broadcast -f 32 -n sk.merk.kiosk/.Screen 2>/dev/null | grep -o 'data=.*' | cut -d'\"' -f2); "
                         "echo P=$(logcat -d -s MerkKiosk:I | grep -o 'load http[^ ]*' | tail -1 | cut -c6-)")
-    v = dict(l.split("=", 1) for l in out.splitlines() if re.match(r"^[MAVHP]=", l))
+    v = dict(l.split("=", 1) for l in out.splitlines() if re.match(r"^[MAVHSP]=", l))
     if not v.get("M"):
         return None
-    return {"model": v["M"], "android": v.get("A", ""), "version": v.get("V", ""),
-            "helper": "sk.merk.kiosk" in v.get("H", ""), "page": v.get("P", "") if v.get("V") else "",
+    # Kiosk 1.17+ says which screen is chosen; older ones only leave the last loaded page in the log.
+    answer = v.get("S", "")
+    page = answer[3:] if answer.startswith("ok ") else "" if answer == "none" else v.get("P", "")
+    return {"canPick": bool(v.get("V")) and (answer == "none" or answer.startswith("ok ")), "model": v["M"], "android": v.get("A", ""), "version": v.get("V", ""),
+            "helper": "sk.merk.kiosk" in v.get("H", ""), "page": page if v.get("V") else "",
             "expected": v["M"] == EXPECTED_MODEL and v.get("A") == EXPECTED_ANDROID}
 
 
@@ -116,11 +167,12 @@ def log_history(ip, action, ok):
     s = tv_status(ip) or {}
     os.makedirs(os.path.dirname(HISTORY), exist_ok=True)
     new = not os.path.exists(HISTORY)
+    screen = s.get("page", "").replace(",", "%2C")
     with open(HISTORY, "a") as f:
         if new:
-            f.write("cas,ip,akcia,vysledok,model,verzia\n")
+            f.write("cas,ip,akcia,vysledok,model,verzia,obrazovka\n")
         f.write(f"{time.strftime('%Y-%m-%d %H:%M')},{ip},{action},{'OK' if ok else 'CHYBA'},"
-                f"{s.get('model', '')},{s.get('version', '')}\n")
+                f"{s.get('model', '')},{s.get('version', '')},{screen}\n")
 
 
 def read_history():
@@ -147,8 +199,9 @@ def start_job(ip, script, args=(), extra_env=None):
         p.wait()
         with lock:
             jobs[ip]["lines"].append("— hotovo —" if p.returncode == 0 else f"— skončilo s chybou ({p.returncode}) —")
-        if script in ("provision.sh", "undo.sh"):
-            log_history(ip, "inštalácia" if script == "provision.sh" else "vrátenie", p.returncode == 0)
+        action = {"provision.sh": "inštalácia", "undo.sh": "vrátenie", "screen.sh": "obrazovka"}.get(script)
+        if action:
+            log_history(ip, action, p.returncode == 0)
         with lock:
             jobs[ip]["running"] = False
 
@@ -165,6 +218,8 @@ PAGE = """<!doctype html><html lang="sk"><head><meta charset="utf-8"><title>Merk
  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
  .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap} .grow{flex:1;min-width:200px}
  .muted{color:var(--muted);font-size:13px}
+ select{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:6px 8px}
+ .pick{margin-top:10px}
  button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:8px 14px;cursor:pointer}
  button.primary{background:var(--acc);border-color:var(--acc);color:#fff} button:disabled{opacity:.5;cursor:default}
  pre{background:#0d0d0f;color:#d7d7d7;border-radius:8px;padding:10px;max-height:280px;overflow:auto;font-size:12px;white-space:pre-wrap;margin:10px 0 0}
@@ -194,18 +249,41 @@ async function scan(){ $('#scan').disabled=true; $('#status').textContent='Hľad
     <div class="grow"><b>${t.name}</b> <span class="muted">${t.ip}</span><br>
     <span class="muted" data-info>${t.adb?'Ladenie zapnuté. Zisťujem model…':'<span class=warn>Ladenie USB nie je zapnuté (pozri kroky hore)</span>'}</span></div>
    <button class="primary" ${t.adb?'':'disabled'} onclick="go('${t.ip}','install')">Nainštalovať kiosk</button>
-   <button ${t.adb?'':'disabled'} onclick="go('${t.ip}','undo')">Vrátiť späť</button></div><pre hidden></pre></div>`).join('');
-  for(const t of tvs) if(t.adb) info(t.ip);
+   <button ${t.adb?'':'disabled'} onclick="go('${t.ip}','undo')">Vrátiť späť</button></div>
+   ${t.adb?`<div class="row pick"><span class="muted">Obrazovka:</span>
+    <select data-loc aria-label="Prevádzka" onchange="fillScreens('${t.ip}')"></select>
+    <select data-scr aria-label="Obrazovka" onchange="pickState('${t.ip}')" hidden></select>
+    <button data-set hidden onclick="setScreen('${t.ip}')">Zmeniť obrazovku</button></div>`:''}<pre hidden></pre></div>`).join('');
+  await loadScreens();
+  for(const t of tvs) if(t.adb){ fillLocs(t.ip); info(t.ip); }
   sel();
 }
+let locs=[];
+const cardOf=ip=>document.querySelector(`#tv-${ip.replaceAll('.','-')}`);
+async function loadScreens(){ try{ locs=await (await fetch('/api/screens')).json(); }catch(e){ locs=[]; } }
+function fillLocs(ip){ cardOf(ip).querySelector('[data-loc]').innerHTML=
+  `<option value="">${locs.length?'vybrať až na TV':'zoznam sa nenačítal, vybrať na TV'}</option>`+locs.map((l,i)=>`<option value="${i}">${esc(l.label)}</option>`).join('');
+  fillScreens(ip); }
+function fillScreens(ip){ const c=cardOf(ip), l=locs[c.querySelector('[data-loc]').value], s=c.querySelector('[data-scr]');
+  s.hidden=!l; s.innerHTML=l?'<option value="">vyber obrazovku…</option>'+l.screens.map(x=>`<option value="${esc(x.url)}">${esc(x.label)}</option>`).join(''):'';
+  pickState(ip); }
+function picked(ip){ return cardOf(ip).querySelector('[data-scr]').value||''; }
+function halfPicked(ip){ return cardOf(ip).querySelector('[data-loc]').value!=='' && !picked(ip); }
+function screenName(url){ for(const l of locs) for(const s of l.screens) if(s.url===url) return `${l.label}, ${s.label}`; return url; }
+function pickState(ip){ const u=picked(ip), r=tvinfo[ip]; cardOf(ip).querySelector('[data-set]').hidden=!(u && r && r.canPick && r.page!==u); }
+async function setScreen(ip){ await post('screen',ip); await waitDone(ip); info(ip); history(); }
+async function post(what,ip,extra=''){ const u=(what==='install'||what==='screen')?picked(ip):'';
+  const r=await fetch(`/api/${what}?ip=${ip}${extra}${u?'&screen='+encodeURIComponent(u):''}`,{method:'POST'});
+  if(!r.ok) alert('Inštalátor to odmietol: '+((await r.json()).error||r.status)); }
 function selected(){ return [...document.querySelectorAll('input[data-ip]:checked')].map(c=>c.dataset.ip); }
 function sel(){ const n=selected().length; $('#many').disabled=!n; $('#many').textContent=n?`Nainštalovať vybrané (${n})`:'Nainštalovať vybrané'; }
 async function installSelected(){ const ips=selected(); if(!ips.length) return;
-  if(!confirm(`Nainštalovať kiosk na ${ips.length} TV (${ips.join(', ')})? Pôjdu po jednej, každá sa na konci reštartuje.`)) return;
+  const half=ips.filter(halfPicked); if(half.length){ alert('Pri týchto TV chýba výber obrazovky: '+half.join(', ')); return; }
+  if(!confirm(`Nainštalovať kiosk na ${ips.length} TV?\\n\\n${ips.map(ip=>ip+': '+(picked(ip)?screenName(picked(ip)):'obrazovka sa vyberie na TV')).join('\\n')}\\n\\nPôjdu po jednej, každá sa na konci reštartuje.`)) return;
   $('#many').disabled=true; $('#scan').disabled=true;
   for(const [i,ip] of ips.entries()){ $('#status').textContent=`Inštalujem ${i+1}/${ips.length}: ${ip}`;
     if(tvinfo[ip]&&!tvinfo[ip].expected){ $('#status').textContent=`${ip} preskočená: iný model (inštaluj ju samostatne)`; continue; }
-    await fetch(`/api/install?ip=${ip}`,{method:'POST'}); await waitDone(ip); info(ip); }
+    await post('install',ip); await waitDone(ip); info(ip); }
   $('#status').textContent='Hotovo, všetky vybrané TV sú spracované.'; $('#scan').disabled=false; sel(); history();
 }
 async function waitDone(ip){ while(true){ const j=await (await fetch('/api/log?ip='+ip)).json(); showLog(ip,j);
@@ -221,17 +299,19 @@ async function info(ip){ const card=document.querySelector(`#tv-${ip.replaceAll(
   let h=`${esc(r.model)}, Android ${esc(r.android)}`;
   if(!r.expected) h+=` · <span class=warn>iný model ako testovaný (UnionTV, Android 9)</span>`;
   h+= r.version ? ` · kiosk <span class=ok>${esc(r.version)}</span> · pomocník ${r.helper?'<span class=ok>zapnutý</span>':'<span class=warn>vypnutý</span>'}` : ' · kiosk nie je nainštalovaný';
-  if(r.page) h+=`<br>na obrazovke: ${esc(r.page)}`;
+  if(r.version) h+= r.page ? `<br>obrazovka: <b>${esc(screenName(r.page))}</b>` : '<br>obrazovka ešte nie je vybraná';
   if(r.version && !r.helper) h+=` <button onclick="helper('${ip}')">Zapnúť pomocníka</button>`;
-  el.innerHTML=h;
+  el.innerHTML=h; pickState(ip);
 }
 async function helper(ip){ await fetch('/api/helper?ip='+ip,{method:'POST'}); await waitDone(ip); info(ip); }
 async function go(ip,what){ const r=tvinfo[ip]||{}; let force='';
   if(what==='install'){
-    if(r.model && !r.expected){ if(!confirm(`Pozor: ${r.model}, Android ${r.android} nie je model, na ktorom bol kiosk testovaný (UnionTV, Android 9). Inštalovať aj tak?`)) return; force='&force=1'; }
-    else if(!confirm('Nainštalovať kiosk na '+ip+'? TV sa na konci reštartuje.')) return; }
+    if(halfPicked(ip)){ alert('Vyber aj obrazovku, alebo nechaj „vybrať až na TV“.'); return; }
+    const scr=picked(ip)?'Obrazovka: '+screenName(picked(ip))+'.':'Obrazovku vyberieš na TV.';
+    if(r.model && !r.expected){ if(!confirm(`Pozor: ${r.model}, Android ${r.android} nie je model, na ktorom bol kiosk testovaný (UnionTV, Android 9). ${scr} Inštalovať aj tak?`)) return; force='&force=1'; }
+    else if(!confirm(`Nainštalovať kiosk na ${ip}? ${scr} TV sa na konci reštartuje.`)) return; }
   if(what==='undo'&&!confirm('Vrátiť '+ip+' do pôvodného stavu?'))return;
-  await fetch(`/api/${what}?ip=${ip}${force}`,{method:'POST'}); await waitDone(ip); info(ip); history();
+  await post(what,ip,force); await waitDone(ip); info(ip); history();
 }
 async function history(){ const rows=await (await fetch('/api/history')).json();
   $('#hist').innerHTML=rows.length?'<table>'+rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')+'</table>':'<span class=muted>Zatiaľ nič.</span>'; }
@@ -272,6 +352,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(tv_status(self._ip()))
         elif path == "/api/adb":
             self._json(ADB_INFO)
+        elif path == "/api/screens":
+            self._json(find_screens())
         elif path == "/api/history":
             self._json(read_history())
         elif path == "/api/log" and self._ip():
@@ -289,9 +371,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not ip:
             return self._json({"error": "bad ip"}, 400)
-        force = parse_qs(urlparse(self.path).query).get("force", [""])[0] == "1"
+        query = parse_qs(urlparse(self.path).query)
+        force, screen = query.get("force", [""])[0] == "1", query.get("screen", [""])[0]
+        if screen and not known_screen(screen):          # only pages from the list
+            return self._json({"error": "neznáma obrazovka, hľadaj televízory znova"}, 400)
         if path == "/api/install":
-            start_job(ip, "provision.sh", extra_env={"FORCE": "1"} if force else None)
+            env = {"SCREEN_URL": screen}
+            if force:
+                env["FORCE"] = "1"
+            start_job(ip, "provision.sh", extra_env=env)
+        elif path == "/api/screen" and screen:
+            start_job(ip, "screen.sh", (screen,))
         elif path == "/api/undo":
             start_job(ip, "undo.sh", ("--apps", "--remove-app"))
         elif path == "/api/helper":
